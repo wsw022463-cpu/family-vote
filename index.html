@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>回家吃飯 / Makan di rumah</title>
+<style>
+  body { font-family: -apple-system, "PingFang TC", "Noto Sans TC", sans-serif; margin: 0; padding: 16px; background: #fafafa; color: #222; }
+  h1 { font-size: 20px; margin: 0; }
+  .sub { color: #555; font-size: 16px; margin: 2px 0 4px; }
+  .hint { color: #888; font-size: 13px; margin-bottom: 12px; }
+  .day { display: flex; align-items: flex-start; gap: 12px; background: #fff; border: 1px solid #e3e3e3; border-radius: 10px; padding: 12px; margin-bottom: 8px; }
+  .day input { width: 24px; height: 24px; margin: 0; flex: none; accent-color: #06c755; }
+  .day.on { border-color: #06c755; background: #f0fbf3; }
+  .label { font-size: 17px; font-weight: 600; }
+  .names { font-size: 13px; color: #777; margin-top: 2px; }
+  button { width: 100%; padding: 14px; font-size: 18px; border: 0; border-radius: 10px; background: #06c755; color: #fff; margin-top: 8px; }
+  button:disabled { background: #9bd8b0; }
+  #msg { text-align: center; margin-top: 10px; font-size: 15px; min-height: 20px; }
+  .foot { color: #888; font-size: 13px; text-align: center; margin-top: 6px; }
+  .row { background: #fff; border: 1px solid #e3e3e3; border-radius: 10px; padding: 12px; margin-bottom: 8px; }
+  .row .n { float: right; font-size: 17px; font-weight: 700; color: #06c755; }
+  .row .n.zero { color: #bbb; }
+  button.alt { background: #eee; color: #333; }
+</style>
+</head>
+<body>
+<div id="app">載入中… / Memuat…</div>
+
+<script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+<script>
+  // ===== Paste your two values here =====
+  const LIFF_ID = '2012881622-rpYy9hN2';
+  const API_URL = 'https://script.google.com/macros/s/AKfycbxNtRiIuD6MXXZ7-j37KiSqxqTWzVzaQJEmG-vFWwoSPn-gYd9bjERIgDoyRUZmgm62/exec';
+  // ======================================
+
+  let idToken, state;
+  let viewOnly = false; // true when opened from 看結果 / Lihat hasil
+
+  const ERRORS = {
+    login: '請關閉後重新開啟 / Tutup lalu buka lagi',
+    notInGroup: '你不在家庭群組裡 / Kamu bukan anggota grup'
+  };
+
+  async function api(payload) {
+    payload.idToken = idToken;
+    const res = await fetch(API_URL, { method: 'POST', body: JSON.stringify(payload) });
+    const r = await res.json();
+    if (!r.ok) throw new Error(ERRORS[r.error] || r.error);
+    return r;
+  }
+
+  function esc(s) {
+    return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  }
+
+  function renderResults() {
+    let html = `<h1>${esc(state.title)}</h1><div class="sub">${esc(state.titleId)}</div><div class="hint">目前結果 / Hasil sementara</div>`;
+    for (const d of state.days) {
+      const n = d.names.length;
+      html += `<div class="row"><span class="n${n ? '' : ' zero'}">${n} 人 / orang</span>
+        <div class="label">${esc(d.label)}</div>
+        <div class="names">${n ? esc(d.names.join('、')) : '—'}</div></div>`;
+    }
+    html += `<div class="foot">已回覆 / Sudah menjawab: ${state.count} 人 / orang</div>
+      <button id="toVote" class="alt">我要投票 / Saya mau vote</button>`;
+    document.getElementById('app').innerHTML = html;
+    document.getElementById('toVote').addEventListener('click', () => { viewOnly = false; render(); });
+  }
+
+  function render() {
+    if (viewOnly) return renderResults();
+    const mine = new Set(state.mine);
+    let html = `<h1>${esc(state.title)}</h1><div class="sub">${esc(state.titleId)}</div><div class="hint">可複選,勾選後按「送出」</div>`;
+    for (const d of state.days) {
+      const on = mine.has(d.date);
+      html += `<label class="day${on ? ' on' : ''}">
+        <input type="checkbox" value="${d.date}"${on ? ' checked' : ''}>
+        <div><div class="label">${esc(d.label)}</div>
+        <div class="names">${d.names.length ? esc(d.names.join('、')) : '—'}</div></div>
+      </label>`;
+    }
+    html += `<button id="send">送出</button><div id="msg"></div>
+      <div class="foot">已回覆 / Sudah menjawab: ${state.count} 人 / orang</div>`;
+    document.getElementById('app').innerHTML = html;
+
+    document.querySelectorAll('.day input').forEach(cb =>
+      cb.addEventListener('change', () => cb.closest('.day').classList.toggle('on', cb.checked)));
+    document.getElementById('send').addEventListener('click', submit);
+  }
+
+  async function submit() {
+    const btn = document.getElementById('send');
+    btn.disabled = true;
+    btn.textContent = '送出中…';
+    const dates = [...document.querySelectorAll('.day input:checked')].map(c => c.value);
+    try {
+      state = await api({ action: 'submit', week: state.week, dates });
+      render();
+      document.getElementById('msg').textContent = '已送出 ✓ / Terkirim ✓';
+    } catch (e) {
+      btn.disabled = false;
+      btn.textContent = '送出';
+      document.getElementById('msg').textContent = '失敗,請再試一次 / Gagal, coba lagi: ' + e.message;
+    }
+  }
+
+  async function main() {
+    try {
+      await liff.init({ liffId: LIFF_ID });
+      if (!liff.isLoggedIn()) { liff.login({ redirectUri: location.href }); return; }
+      idToken = liff.getIDToken();
+      const params = new URLSearchParams(location.search);
+      const week = params.get('week');
+      viewOnly = params.get('view') === '1';
+      state = await api({ action: 'state', week });
+      render();
+    } catch (e) {
+      document.getElementById('app').textContent = '載入失敗 / Gagal memuat: ' + e.message;
+    }
+  }
+
+  main();
+</script>
+</body>
+</html>
